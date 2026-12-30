@@ -1,0 +1,153 @@
+{
+  "type": "object",
+  "properties": {
+    "formatVersion": {
+      "title": "Settings format",
+      "description": "The \"formatVersion\" of an exported settings file. Can be left out.",
+      "type": "integer"
+    },
+    "openIn": {
+      "title": "Where Enter opens a link",
+      "description": "Users can't change this while it's set.",
+      "type": "string",
+      "enum": [
+        "currentTab",
+        "newForegroundTab",
+        "newBackgroundTab"
+      ]
+    },
+    "groups": {
+      "title": "Environment groups",
+      "description": "Environments, variables and links for everyone. Users can add their own and override these, but not remove them. The format is the same as in an exported settings file.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Optional. Only used by \"group\" in \"sources\"."
+          },
+          "name": {
+            "type": "string",
+            "description": "The group's name. A user's own group with the same name is combined with it."
+          },
+          "groupTabs": {
+            "type": "boolean",
+            "description": "Ignored: each user turns on tab groups, because Chrome asks them for permission."
+          },
+          "variableNames": {
+            "type": "array",
+            "description": "Variable names, in order.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "globals": {
+            "type": "object",
+            "description": "Default values, by variable name.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "environments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Identifies the environment, e.g. production."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The name shown, e.g. PRODUCTION."
+                },
+                "variables": {
+                  "type": "object",
+                  "description": "Values for this environment, by variable name.",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "description": "What users type, e.g. backoffice."
+                },
+                "template": {
+                  "type": "string",
+                  "description": "The URL, e.g. backoffice.{{ENVIRONMENT}}.{{DOMAIN}}"
+                },
+                "overrides": {
+                  "type": "object",
+                  "description": "A different URL for some environments, by environment id.",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "excluded": {
+                  "type": "array",
+                  "description": "Ids of environments the link doesn't apply to.",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "environmentOrder": {
+            "type": "array",
+            "description": "Environment ids, in the order to list them.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "variableOrder": {
+            "type": "array",
+            "description": "Variable names, in the order to list them.",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "sources": {
+      "title": "Shared links files on GitHub",
+      "description": "Files everyone gets their Shared links from. Users can't remove them. Each user allows access to GitHub once.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Ignored."
+          },
+          "repo": {
+            "type": "string",
+            "description": "The repository, as owner/name."
+          },
+          "branch": {
+            "type": "string",
+            "description": "Leave out for the default branch."
+          },
+          "path": {
+            "type": "string",
+            "description": "Leave out for environment-links.json."
+          },
+          "group": {
+            "type": "string",
+            "description": "The name (or id) of the environment group it feeds. One is created if there's none with that name."
+          }
+        }
+      }
+    }
+  }
+}

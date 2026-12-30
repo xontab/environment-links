@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Environment Links",
-  "version": "1.9.2",
+  "version": "1.10.0",
   "description": "Jump from the address bar to the same link across every environment.",
   "homepage_url": "https://github.com/xontab/environment-links",
   "omnibox": {
@@ -32,6 +32,9 @@
     "storage",
     "alarms"
   ],
+  "storage": {
+    "managed_schema": "src/managed-schema.json"
+  },
   "optional_permissions": [
     "tabGroups"
   ],

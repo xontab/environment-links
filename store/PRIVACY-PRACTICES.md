@@ -22,7 +22,7 @@ Keep this file in step with `manifest.json`: adding a permission, a network requ
 
 This is an optional host permission. Chrome asks the user for it the first time they add a shared links file.
 
-> Reads the JSON file of shared links that the user chose, from the GitHub repository they entered, using GitHub's contents API. Only that file is requested, only from api.github.com, and nothing is written to GitHub. The permission is optional: Chrome asks the user for it the first time they add a shared links file, and the extension never requests it otherwise.
+> Reads the JSON file of shared links that the user (or, in a managed browser, their administrator) chose, from the GitHub repository they entered, using GitHub's contents API. Only that file is requested, only from api.github.com, and nothing is written to GitHub. The permission is optional: Chrome asks the user for it the first time they add or sync a shared links file, and the extension never requests it otherwise.
 
 ### tabGroups (optional)
 

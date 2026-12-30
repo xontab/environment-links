@@ -1,6 +1,6 @@
 import {
   DEFAULT_CONFIG, normalizeConfig, search, displayUrl, hasCredentials, syncProblems, describeSyncProblems, mergeSameUrl,
-  syncSeverity,
+  syncSeverity, MANAGED_SOURCE,
 } from "./core.js";
 import { loadEffectiveConfig, loadCache, syncSource } from "./shared.js";
 import { openLink } from "./open.js";
@@ -184,7 +184,7 @@ function render() {
     rows.push(chips);
     list.append(
       el("li", {},
-        el("div", { className: "link-name" }, el("span", { className: "key" }, link.key, link.source ? el("span", { className: "tag", title: `Shared from ${link.source}` }, "shared") : ""), el("small", { title: link.template }, link.template)),
+        el("div", { className: "link-name" }, el("span", { className: "key" }, link.key, link.source ? el("span", { className: "tag", title: `Shared from ${link.source}` }, link.source === MANAGED_SOURCE ? "managed" : "shared") : ""), el("small", { title: link.template }, link.template)),
         envsRow(chips.map((c) => c.node)),
         el("div", { className: "target", "aria-live": "polite" })
       )

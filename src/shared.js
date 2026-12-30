@@ -7,26 +7,50 @@
 //                   (syncedAt: the last attempt; okAt: the last one that worked; temporary: the error
 //                   is likely to clear up by itself, like no network, rather than needing a fix)
 //   local "tokens"  { [sourceId]: token }  GitHub tokens; kept on this device, never synced or exported
+//   managed         what an administrator set through Chrome policy; read-only (see managed-schema.json)
 
-import { DEFAULT_CONFIG, normalizeConfig, parseSharedFile, resolveConfig } from "./core.js";
+import { DEFAULT_CONFIG, applyPolicy, normalizeConfig, parseSharedFile, resolveConfig } from "./core.js";
 
 export const CONFIG_KEY = "config";
 const SHARED_KEY = "shared";
 const TOKENS_KEY = "tokens";
 export const GITHUB_PERMISSION = { origins: ["https://api.github.com/*"] };
 
+/** What an administrator set through Chrome policy, or {} for none. */
+export async function loadPolicy() {
+  try {
+    return (await chrome.storage.managed.get(null)) || {};
+  } catch {
+    return {}; // some browsers have no managed storage
+  }
+}
+
+/** Combine the user's settings with the policy. One this version can't read is left out. */
+export function withPolicy(config, policy) {
+  try {
+    return applyPolicy(config, policy);
+  } catch (err) {
+    console.warn(`Environment Links couldn't use the settings from your organisation: ${err.message}`);
+    return applyPolicy(config, {});
+  }
+}
+
+/** The user's own settings combined with the policy, without the contents of the shared files. */
 export async function loadLocalConfig() {
-  const stored = await chrome.storage.sync.get(CONFIG_KEY);
-  return normalizeConfig(stored[CONFIG_KEY] || structuredClone(DEFAULT_CONFIG));
+  const [stored, policy] = await Promise.all([chrome.storage.sync.get(CONFIG_KEY), loadPolicy()]);
+  return withPolicy(normalizeConfig(stored[CONFIG_KEY] || structuredClone(DEFAULT_CONFIG)), policy);
 }
 
 export async function loadCache() {
   return (await chrome.storage.local.get(SHARED_KEY))[SHARED_KEY] || {};
 }
 
-/** One layer per configured source, in order, using the last copy fetched. */
+/** The policy's groups, then one layer per configured source, in order, using the last copy fetched. */
 export function layersFor(config, cache) {
-  return config.sources.map((source) => ({ source, data: cache[source.id]?.data || null }));
+  return [
+    ...(config.managed?.layers || []),
+    ...config.sources.map((source) => ({ source, data: cache[source.id]?.data || null })),
+  ];
 }
 
 /** The config the address bar and popup use: the user's own settings plus every shared layer. */

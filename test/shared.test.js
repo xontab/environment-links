@@ -2,14 +2,14 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
 // A minimal stand-in for the chrome.* APIs shared.js uses.
-const stores = { sync: {}, local: {} };
+const stores = { sync: {}, local: {}, managed: {} };
 let granted = true;
 const area = (store) => ({
   get: async (key) => ({ [key]: structuredClone(store[key]) }),
   set: async (items) => Object.assign(store, structuredClone(items)),
 });
 globalThis.chrome = {
-  storage: { sync: area(stores.sync), local: area(stores.local) },
+  storage: { sync: area(stores.sync), local: area(stores.local), managed: { get: async () => structuredClone(stores.managed) } },
   permissions: { contains: async () => granted },
 };
 
@@ -121,4 +121,32 @@ test("removing a source forgets its cached file and token", async () => {
   await forgetRemovedSources({ sources: [] });
   assert.deepEqual(stores.local.shared, {});
   assert.deepEqual(stores.local.tokens, {});
+});
+
+test("the policy's links and shared files are used, and synced, without being saved", async () => {
+  stores.managed.openIn = "newForegroundTab";
+  stores.managed.groups = [{ name: "Payments", environments: [{ id: "live", name: "LIVE" }], links: [{ key: "pay", template: "pay.io" }] }];
+  stores.managed.sources = [{ repo: "corp/links", group: "Payments" }];
+  const before = structuredClone(stores.sync);
+  await syncAll();
+  assert.deepEqual(requests.map((r) => new URL(r.url).pathname),
+    ["/repos/corp/links/contents/environment-links.json", "/repos/acme/links/contents/team/links.json"]);
+  const eff = await loadEffectiveConfig();
+  assert.equal(eff.openIn, "newForegroundTab");
+  const payments = eff.groups.find((g) => g.name === "Payments");
+  assert.deepEqual(payments.links.map((l) => [l.key, l.source]), [["pay", "your organisation"], ["grafana", "corp/links"]]);
+  assert.deepEqual(stores.sync, before);
+});
+
+test("a policy this version can't read is ignored, as is a browser without managed storage", async () => {
+  const warn = console.warn;
+  console.warn = () => {};
+  stores.managed.formatVersion = 99;
+  stores.managed.openIn = "newForegroundTab";
+  assert.equal((await loadEffectiveConfig()).openIn, "currentTab");
+  console.warn = warn;
+  const { managed } = chrome.storage;
+  delete chrome.storage.managed;
+  assert.equal((await loadEffectiveConfig()).groups.length, 1);
+  chrome.storage.managed = managed;
 });

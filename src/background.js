@@ -45,6 +45,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
     loadConfig().catch(() => {}); // read it afresh now, so it's ready for the next keystroke
     showSyncProblems();
   }
+  if (area === "managed") { // the organisation's settings changed, and may have new shared files to fetch
+    configLoad = null;
+    loadConfig().catch(() => {});
+    syncAll().then(showSyncProblems);
+  }
 });
 showSyncProblems(); // each time the service worker starts
 
@@ -54,7 +59,8 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason !== "install") return;
   const stored = await chrome.storage.sync.get(CONFIG_KEY);
   if (!stored[CONFIG_KEY]) await chrome.storage.sync.set({ [CONFIG_KEY]: DEFAULT_CONFIG });
-  chrome.runtime.openOptionsPage();
+  // Someone whose organisation set it up can start using it; anyone else has links to add first.
+  if (!(await loadLocalConfig()).managed?.groupIds.length) chrome.runtime.openOptionsPage();
 });
 
 // Shared files are refreshed when Chrome starts and every hour after that.

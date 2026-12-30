@@ -1,6 +1,6 @@
 # Privacy policy for Environment Links
 
-Last updated: 22 October 2026
+Last updated: 30 December 2026
 
 Environment Links is a Chrome extension by xonTAB. It opens the same link in different environments (such as dev, staging and production) from Chrome's address bar or toolbar. This policy explains what data the extension handles and where it goes.
 
@@ -8,7 +8,7 @@ Environment Links is a Chrome extension by xonTAB. It opens the same link in dif
 
 - Environment Links does not collect, sell or share your personal data.
 - It has no servers of its own and uses no analytics or tracking.
-- The only network requests it makes are to GitHub, and only for shared links files that you choose to add.
+- The only network requests it makes are to GitHub, and only for shared links files that you, or your organisation's administrator, choose to add.
 
 ## What the extension stores
 
@@ -16,13 +16,15 @@ Environment Links is a Chrome extension by xonTAB. It opens the same link in dif
 
 **Shared links files.** If you add a shared links file from a GitHub repository, the extension keeps the most recent copy of it on your device, so your links keep working if GitHub can't be reached.
 
+**Settings from your organisation.** If your browser is managed, your administrator can provide links and settings through Chrome policy. The extension only reads them. It doesn't send them, or anything about you, to your administrator or anyone else.
+
 **GitHub access tokens.** If you enter a GitHub access token for a private repository, it's stored only on that device. It isn't synced to your other computers and isn't included when you export your settings. You can delete it at any time with **Forget token**, or by removing the shared file.
 
 **Display preferences.** Whether you've hidden the tutorial on the settings page is remembered in the browser.
 
 ## Network requests
 
-The extension contacts **api.github.com** (GitHub's API) only if you add a shared links file, and only to read that file. This happens when Chrome starts, about once an hour, and when you click **Sync now**. If you entered an access token for that file, it's sent with these requests so GitHub can check you're allowed to read it. GitHub handles these requests under the [GitHub Privacy Statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
+The extension contacts **api.github.com** (GitHub's API) only if you or your administrator add a shared links file, and only to read that file. This happens when Chrome starts, about once an hour, and when you click **Sync now**. If you entered an access token for that file, it's sent with these requests so GitHub can check you're allowed to read it. GitHub handles these requests under the [GitHub Privacy Statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
 
 Chrome asks your permission before the extension can contact GitHub at all.
 

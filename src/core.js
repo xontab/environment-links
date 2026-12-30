@@ -73,6 +73,90 @@ export function importSettings(raw) {
   return normalizeConfig(settings);
 }
 
+// ---- Settings from the organisation (Chrome policy) --------------------------------
+
+/** Where items from the policy say they're from, in place of a repository. */
+export const MANAGED_SOURCE = "your organisation";
+const MANAGED_PREFIX = "managed:"; // starts the id of a group that was created for the policy
+const OPEN_IN = ["currentTab", "newForegroundTab", "newBackgroundTab"];
+
+/**
+ * Combine the user's settings with what an administrator set through Chrome policy. policy has the
+ * shape of an exported settings file (see managed-schema.json). In the result:
+ *   managed   { openIn, layers, groupIds }: the enforced "open in" if any, the policy's groups as
+ *             layers that sit underneath the user's own like a shared file, and the groups it feeds
+ *   sources   starts with the policy's files, marked managed
+ *   groups    has a group for each one in the policy: the user's own with that name, or a new one
+ * The user's own part is unchanged: ownSettings() gets it back, to save or export. An unusable
+ * policy (from a newer version of the format) throws, like importSettings.
+ */
+export function applyPolicy(config, policy) {
+  const raw = policy && typeof policy === "object" ? policy : {};
+  const { groups: policyGroups, sources: policySources } = importSettings({ ...raw, groups: raw.groups || [], sources: raw.sources || [] });
+  const hasGroups = Boolean(raw.groups?.length); // normalizing always gives at least one
+  const groups = [...config.groups];
+  const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const groupIds = new Set();
+  const groupFor = (name) => {
+    const id = `${MANAGED_PREFIX}${slug(name) || name}`;
+    let group = groups.find((g) => g.id === id) || groups.find((g) => sameName(g.name, name));
+    if (!group) groups.push((group = normalizeGroup({ id, name })));
+    // The policy names the groups made for it, so a new spelling there shows here too.
+    if (group.id === id && group.name !== name) groups[groups.indexOf(group)] = group = { ...group, name };
+    groupIds.add(group.id);
+    return group.id;
+  };
+
+  const fed = hasGroups ? policyGroups.map((g) => ({ ...g, feeds: groupFor(g.name) })) : [];
+  const layers = fed.map(({ feeds, variableNames, globals, environments, links, environmentOrder, variableOrder }) => ({
+    source: { id: feeds, repo: MANAGED_SOURCE, group: feeds, managed: true },
+    data: {
+      variableNames: sortByOrder(variableNames.map((id) => ({ id })), variableOrder).map((v) => v.id),
+      globals,
+      environments: sortByOrder(environments, environmentOrder),
+      links: links.filter((l) => l.key),
+    },
+  }));
+  const managedSources = policySources.map((source) => {
+    const target = fed.find((g) => g.id === source.group) || fed.find((g) => sameName(g.name, source.group || ""));
+    // One that names no group feeds the policy's first, or else the user's Default one. That's
+    // found by id, so renaming the group or moving the tabs doesn't move the file elsewhere.
+    let group = target?.feeds || (source.group ? groupFor(source.group) : fed[0]?.feeds);
+    if (!group) groupIds.add((group = (groups.find((g) => g.id === DEFAULT_GROUP.id) || groups[0]).id));
+    // Its id comes from the file, not the policy, so it can't clash with one of the user's.
+    return { ...normalizeSource({ ...source, id: "", group }), managed: true };
+  }).filter((source, i, all) => all.findIndex((s) => s.id === source.id) === i);
+
+  const sources = [...managedSources, ...config.sources.filter((s) => !managedSources.some((m) => m.id === s.id))];
+  // Groups made for the policy go when it no longer has them, unless the user added to them. The
+  // empty Default group a new user starts with isn't worth a tab when the policy provides others.
+  const unused = (group) => !groupIds.has(group.id) && isEmptyGroup(group) &&
+    !config.sources.some((s) => sourceGroupId(config, s) === group.id);
+  const own = groups.filter((g) => !g.id.startsWith(MANAGED_PREFIX));
+  const starter = groupIds.size && own.length === 1 && own[0].name === DEFAULT_GROUP.name ? own[0] : null;
+  const kept = groups.filter((g) => !((g === starter || g.id.startsWith(MANAGED_PREFIX)) && unused(g)));
+
+  const openIn = OPEN_IN.includes(raw.openIn) ? raw.openIn : null;
+  return {
+    ...config,
+    groups: kept.length ? kept : [normalizeGroup(DEFAULT_GROUP)],
+    sources,
+    ...(openIn || layers.length || managedSources.length ? { managed: { openIn, layers, groupIds: [...groupIds] } } : {}),
+  };
+}
+
+/** The user's own settings, without anything from the policy: what gets saved and exported. */
+export function ownSettings({ managed, ...config }) {
+  return { ...config, sources: config.sources.filter((s) => !s.managed) };
+}
+
+/** True for a group the policy feeds, which the user can add to but not rename or delete. */
+export const isManagedGroup = (config, group) => Boolean(config.managed?.groupIds.includes(group.id));
+
+/** True when a group has nothing of the user's own in it. */
+export const isEmptyGroup = (group) => !group.environments.length && !group.links.length && !group.variableNames.length
+  && !Object.keys(group.globals).length;
+
 /** One environment group: its name plus the variables, environments and links in it. */
 export function normalizeGroup(raw, index = 0) {
   const cfg = raw && typeof raw === "object" ? raw : {};
@@ -239,6 +323,7 @@ export function parseSharedFile(text) {
 export function resolveConfig(config, layers = []) {
   return {
     ...config,
+    openIn: config.managed?.openIn || config.openIn,
     groups: config.groups.map((group) =>
       resolveGroup(group, layers.filter(({ source }) => sourceGroupId(config, source) === group.id))),
   };

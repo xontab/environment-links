@@ -206,6 +206,7 @@ table.grid { border-collapse: collapse; width: 100%; }
   display: inline-block; font: 600 10px/1.6 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .04em;
   color: var(--accent); border: 1px solid var(--accent); border-radius: 100px; padding: 0 7px; white-space: nowrap;
 }
+.tag[hidden] { display: none; }
 h3 { font-size: 14px; margin: 16px 0 8px; }
 input[readonly] { background: var(--code-bg); }
 /* Name and tag flow as text, so the tag follows the last word, or starts the next line

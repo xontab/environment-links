@@ -28,10 +28,21 @@ npm test
 - Own links win over shared links with the same name (case-insensitive). With several sources, the first one wins.
 - `environmentOrder` and `variableOrder` are each one list covering own and shared items, so any row or column can be moved. They're set by dragging the ⋮⋮ handles, or with the arrow keys on a focused handle.
 
+### Settings from Chrome policy
+
+Administrators can set `openIn`, `groups` and `sources` (see [`POLICY.md`](POLICY.md)). They're declared in `src/managed-schema.json`, in the same format as an exported settings file, and read from `chrome.storage.managed`.
+
+- `applyPolicy(config, policy)` combines them with the user's settings. The policy's groups become layers underneath the user's own, like a shared file, and `config.managed` says what came from it.
+- Always save and export `ownSettings(config)`, which leaves the policy out.
+- A group made for the policy has an id starting with `managed:`. The saved settings keep an empty copy, for its place in the tabs, and it's dropped when the policy no longer has it.
+- **A field added to groups, links or sources also goes in the schema.** A test compares it with an exported file.
+- Chrome refuses to load the extension if the schema is invalid. Packing checks it: `npm run crx` fails.
+
 ### Storage
 
 - `chrome.storage.sync` → `config`. Chrome limits one synced item to about 8 KB.
 - `chrome.storage.local` → `shared` (the last good copy of each shared file, with its ETag) and `tokens` (GitHub tokens). Tokens must never go into `sync` or the JSON export.
+- `chrome.storage.managed` → the administrator's policy. Read-only.
 - `localStorage` → only `tutorial-hidden` and `current-group` (the group the settings page shows), which are conveniences. Wrap any use in `try`.
 
 ### Things that look changeable but aren't

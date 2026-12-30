@@ -171,3 +171,14 @@ test("the toolbar icon's ! is orange while every failure is temporary, and red o
   listeners.storage({ config: { newValue: CONFIG } }, "sync");
   await new Promise((r) => setTimeout(r, 10));
 });
+
+test("a policy change reaches the address bar straight away", async () => {
+  chrome.storage.managed = { get: async () => ({ groups: [{ name: "Org", environments: [{ id: "live", name: "LIVE" }], links: [{ key: "ledger", template: "ledger.io" }] }] }) };
+  listeners.storage({ groups: {} }, "managed");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.match((await type("ledger")).default, /ledger\.io/);
+  delete chrome.storage.managed;
+  listeners.storage({ groups: {} }, "managed");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.match((await type("ledger")).default, /No matching link/);
+});

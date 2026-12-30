@@ -24,6 +24,7 @@ e backoffice
 - **One template per link:** variables per environment, a Default row for shared values, and per-environment overrides.
 - **Environment groups:** separate setups for different purposes, such as one per product, each with its own variables, environments, links and Shared links. Every group is searched together.
 - **Team sharing:** pull a shared set of links, environments and variables from a JSON file in a GitHub repository. Your own settings still win.
+- **Managed:** administrators can set everything up for their organisation with [Chrome policies](POLICY.md).
 - **Portable:** settings sync through your Chrome profile, and you can export and import them as a JSON file.
 - **Private:** no analytics and no servers. The only network requests go to GitHub, for Shared links you add.
 
@@ -116,6 +117,12 @@ How Shared links combine with your own settings:
 - With several files, the first in the list wins.
 
 Files are fetched through GitHub's API (`api.github.com`) when Chrome starts, every hour, and with **Sync now**. Chrome asks for access to GitHub the first time you add a file. For a private repository, add a fine-grained token with read-only **Contents** access to that repository. Tokens stay on that computer: they aren't synced or exported. If a sync fails, the last good copy is kept, and the error is shown under Shared links with how long ago that copy synced. The group's tab and the toolbar icon both show a **!**, and the toolbar list starts with a note saying which file. The **!** is orange when the problem is likely to clear up by itself (no network, GitHub having trouble, the rate limit), and red when something needs fixing (the file isn't found, the token is wrong, or the file isn't valid). For an orange one, the note in the toolbar list has a **Retry** button that syncs again right there. Hover any of them to see what went wrong; click the **!** on the tab, or **Show** in the toolbar list, to go to that file under Shared links.
+
+## Set it up for your organisation
+
+Administrators can install the extension and provide the groups, links and Shared links files for everyone with Chrome policies. See [POLICY.md](POLICY.md).
+
+## Where settings are kept
 
 Settings live in `chrome.storage.sync`, so they follow your Chrome profile across machines (Chrome caps a synced item at about 8 KB, which is a few hundred links).
 

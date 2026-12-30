@@ -1,21 +1,23 @@
 import {
   DEFAULT_CONFIG, DEFAULT_SHARED_PATH, normalizeConfig, normalizeSource, expandLink, displayUrl, slug,
   resolveConfig, parseGitHubLocation, buildSharedFile, isEmptyConfig, normalizeGroup, sourceGroupId, isExcluded, variablesUsed, toVariableName, renameInLink, exportSettings, importSettings, hasCredentials,
-  syncProblems, describeSyncProblems, timeAgo, syncSeverity,
+  syncProblems, describeSyncProblems, timeAgo, syncSeverity, MANAGED_SOURCE, ownSettings, isManagedGroup, isEmptyGroup,
 } from "./core.js";
 import { GROUP_PERMISSION } from "./open.js";
 import {
-  CONFIG_KEY, GITHUB_PERMISSION, loadCache, layersFor, loadTokens, setToken, syncSource, forgetRemovedSources,
+  CONFIG_KEY, GITHUB_PERMISSION, loadCache, layersFor, loadTokens, setToken, syncSource, forgetRemovedSources, loadPolicy, withPolicy,
 } from "./shared.js";
 
 const $ = (sel) => document.querySelector(sel);
 
 // `config` is the user's own settings (what gets saved). `effective` adds the shared files on
 // top for display; it is recomputed from config + cache and never saved.
-// settings is everything the user saved. config is the environment group being edited, one of
+// settings is everything the user saved, plus the groups and files from the organisation's policy
+// (see applyPolicy); ownSettings(settings) is what gets saved. config is the environment group being edited, one of
 // settings.groups: Variables, Links and Shared links all show and change that group only.
 let settings = normalizeConfig(DEFAULT_CONFIG);
 let config = settings.groups[0];
+let policy = {}; // what an administrator set through Chrome policy
 let cache = {};
 let tokens = {};
 let effectiveAll = resolveConfig(settings);
@@ -62,7 +64,7 @@ const groupLayers = () => layersFor(settings, cache).filter(({ source }) => sour
 async function saveNow() {
   clearTimeout(saveTimer);
   try {
-    await chrome.storage.sync.set({ [CONFIG_KEY]: settings });
+    await chrome.storage.sync.set({ [CONFIG_KEY]: ownSettings(settings) });
     setStatus("Saved", "ok");
   } catch (err) {
     setStatus(`Not saved: ${err.message}`, "err");
@@ -100,10 +102,15 @@ function uniqueEnvId(name) {
 const iconButton = (title, label, onclick, disabled = false) =>
   el("button", { type: "button", class: "icon", title, "aria-label": title, disabled, onclick }, label);
 
-const sharedTag = (source) => el("span", { class: "tag", title: `From ${source}` }, "shared");
+const sharedTag = (source) => el("span", { class: "tag", title: `From ${source}` }, source === MANAGED_SOURCE ? "managed" : "shared");
 
 function sharedVariableNames() {
   return new Set(groupLayers().flatMap(({ data }) => data?.variableNames || []));
+}
+
+/** Where a shared variable comes from: the first file, or the organisation, that has it. */
+function variableSource(name) {
+  return groupLayers().find(({ data }) => data?.variableNames.includes(name))?.source.repo || "Shared links";
 }
 
 function sharedEnvironmentIds() {
@@ -234,6 +241,7 @@ function moreButton(group, several) {
 
 // ---- The ⋯ menu ----
 
+const MANAGED_GROUP_NOTE = "Your organisation set up this group, so it can't be renamed or deleted";
 let groupMenu = null; // { menu, button }
 
 function closeGroupMenu({ refocus = false } = {}) {
@@ -253,8 +261,9 @@ function openGroupMenu(button, group, several) {
       onclick: () => { closeGroupMenu(); action(); },
     }, buttonIcon(icon), label);
   const index = settings.groups.indexOf(group);
+  const managed = isManagedGroup(settings, group);
   const menu = el("div", { class: "group-menu", role: "menu", "aria-label": `${group.name} options` },
-    item("Rename", PENCIL_PATHS, () => startRename(group)),
+    item("Rename", PENCIL_PATHS, () => startRename(group), { disabled: managed, title: managed ? MANAGED_GROUP_NOTE : "" }),
     ...(several ? [
       item("Move left", ARROW_LEFT, () => moveGroup(group, -1), { disabled: index === 0 }),
       item("Move right", ARROW_RIGHT, () => moveGroup(group, 1), { disabled: index === settings.groups.length - 1 }),
@@ -263,7 +272,8 @@ function openGroupMenu(button, group, several) {
       danger: true, disabled: isEmptyGroup(group), title: isEmptyGroup(group) ? "This group has nothing of your own to clear" : "",
     }),
     item("Delete", TRASH_ICON, () => deleteGroup(group), {
-      danger: true, disabled: !several, title: several ? "" : "There has to be at least one group",
+      danger: true, disabled: managed || !several,
+      title: managed ? MANAGED_GROUP_NOTE : several ? "" : "There has to be at least one group",
     }));
   menu.addEventListener("keydown", (e) => {
     const items = [...menu.querySelectorAll("[role=menuitem]:not(:disabled)")];
@@ -352,6 +362,7 @@ groupTabs.addEventListener("dragend", () => { draggingGroup = null; clearGroupDr
 // ---- Rename, add and delete ----
 
 function startRename(group) {
+  if (isManagedGroup(settings, group)) return setStatus(`${MANAGED_GROUP_NOTE}.`);
   renamingGroup = group.id;
   renderGroups();
   const field = $("#group-tabs .rename");
@@ -400,9 +411,6 @@ $("#add-group").addEventListener("click", () => {
 });
 
 const ERASER_ICON = `<path d="m7 21-4.3-4.3a1 1 0 0 1 0-1.4l10-10a1 1 0 0 1 1.4 0l5.6 5.6a1 1 0 0 1 0 1.4L11 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/>`;
-
-const isEmptyGroup = (group) => !group.environments.length && !group.links.length && !group.variableNames.length
-  && !Object.keys(group.globals).length;
 
 /** Remove a group's own variables, environments and links. Its name, place and Shared links stay. */
 async function clearGroup(group) {
@@ -492,7 +500,7 @@ function renderVars() {
                 oninput: (e) => capitalise(e.target),
                 onchange: (e) => renameVariable(name, e.target.value),
               }),
-              shared ? sharedTag("Shared links") : null,
+              shared ? sharedTag(variableSource(name)) : null,
               iconButton(
                 shared ? `Clear your values for ${name}` : `Remove ${name}`, "✕",
                 () => {
@@ -979,9 +987,17 @@ $("#links").addEventListener("focusin", (e) => {
 
 const GITHUB_MARK = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.64 22.41c.58.1.79-.25.79-.56v-2c-3.2.7-3.88-1.37-3.88-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.75.11 3.04.74.81 1.19 1.83 1.19 3.09 0 4.41-2.7 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 12 .5z"/></svg>`;
 
+const ORGANISATION_MARK = `<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor"
+  stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="1.5"/>
+  <path d="M9 7.5h.01M15 7.5h.01M9 12h.01M15 12h.01"/><path d="M10 21v-4h4v4"/></svg>`;
+
 /** "Shared links from owner/repo", with the repository linking to the file on GitHub. */
 function sourceHeading(source, repo) {
   const mark = el("span", { class: "source-mark", "aria-hidden": "true" });
+  if (repo === MANAGED_SOURCE) {
+    mark.innerHTML = ORGANISATION_MARK; // static markup
+    return el("h3", { class: "source-heading" }, mark, `Links from ${MANAGED_SOURCE}`);
+  }
   mark.innerHTML = GITHUB_MARK;
   const name = source
     ? el("a", { href: fileUrl(source), target: "_blank", rel: "noopener", title: `${source.path} on ${source.branch || "the default branch"}` }, repo)
@@ -1274,6 +1290,8 @@ function renderSources() {
         el("div", { class: "source-head" },
           el("div", {},
             el("a", { href: fileUrl(source), target: "_blank", rel: "noreferrer", class: "repo" }, source.repo),
+            source.managed ? " " : null,
+            source.managed ? el("span", { class: "tag", title: "Added by your organisation, so it can't be removed" }, "managed") : null,
             el("span", { class: "muted mono" }, `  ${source.branch || "default branch"} · ${source.path}`)
           ),
           el("div", { class: "actions" },
@@ -1284,7 +1302,7 @@ function renderSources() {
                 runSync(source);
               },
             }, buttonIcon(SYNC_ICON), "Sync now"),
-            el("button", {
+            source.managed ? null : el("button", {
               type: "button", class: "danger",
               onclick: async () => {
                 if (!confirm(`Stop using shared links from ${source.repo}?`)) return;
@@ -1625,7 +1643,10 @@ function render() {
   renderLinks();
   renderSources();
   renderShareBuilder();
-  $("#open-in").value = settings.openIn;
+  const openIn = settings.managed?.openIn; // set by the organisation, so it can't be changed here
+  $("#open-in").value = openIn || settings.openIn;
+  $("#open-in").disabled = Boolean(openIn);
+  $("#open-in-managed").hidden = !openIn;
   showGroupTabs();
 }
 
@@ -1686,7 +1707,7 @@ async function showGroupTabs() {
 }
 
 $("#export").addEventListener("click", () => {
-  const blob = new Blob([JSON.stringify(exportSettings(settings), null, 2) + "\n"], { type: "application/json" });
+  const blob = new Blob([JSON.stringify(exportSettings(ownSettings(settings)), null, 2) + "\n"], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const date = new Date().toISOString().slice(0, 10);
   el("a", { href: url, download: `environment-links-${date}.json` }).click();
@@ -1701,7 +1722,7 @@ async function importJson(text, from) {
     // Its Shared links files sync straight away. Ask for GitHub access now, while this is still a
     // click: Chrome only shows the prompt then.
     const access = imported.sources.length ? requestGitHubAccess() : null;
-    settings = imported;
+    settings = withPolicy(imported, policy);
     openLink = null;
     render();
     await saveNow(); // save first, so "Saved" doesn't replace the message below
@@ -1795,8 +1816,15 @@ chrome.storage.onChanged.addListener(async (changes, area) => {
     } else render();
     return;
   }
+  if (area === "managed") {
+    policy = await loadPolicy();
+    settings = withPolicy(ownSettings(settings), policy);
+    if (busy) recompute(); // shown at the next render, so what's being typed isn't lost
+    else render();
+    return;
+  }
   if (area !== "sync" || !changes[CONFIG_KEY]) return;
-  const incoming = normalizeConfig(changes[CONFIG_KEY].newValue);
+  const incoming = withPolicy(normalizeConfig(changes[CONFIG_KEY].newValue), policy);
   if (JSON.stringify(incoming) === JSON.stringify(settings)) return; // our own save
   if (busy) return;
   settings = incoming;
@@ -1830,7 +1858,8 @@ labelImportButton(); // now that its label is a text node after the icon
   if (!stored[CONFIG_KEY] || !Array.isArray(stored[CONFIG_KEY].groups)) {
     await chrome.storage.sync.set({ [CONFIG_KEY]: settings }); // first run, or a config from before groups
   }
-  [cache, tokens] = await Promise.all([loadCache(), loadTokens()]);
+  [cache, tokens, policy] = await Promise.all([loadCache(), loadTokens(), loadPolicy()]);
+  settings = withPolicy(settings, policy);
   // Opened from the toolbar list's "didn't sync" banner: go to the group and file in question.
   const problem = location.hash === "#sync-problem" && syncProblems(settings, cache)[0];
   if (problem?.group) currentGroupId = problem.group.id;
